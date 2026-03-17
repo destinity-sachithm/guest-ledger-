@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3:*)",
+      "Bash(xargs grep:*)",
+      "Bash(powershell:*)",
+      "Bash(taskkill:*)",
+      "Bash(grep:*)"
+    ]
+  }
+}
