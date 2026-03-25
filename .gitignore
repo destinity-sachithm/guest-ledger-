@@ -1,2 +1,14 @@
 tables.sql
-tables.sql
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.vs/
+
+# Credentials — NEVER commit
+appsettings.Development.json
+appsettings.*.local.json
+*.pfx
+*.pem
