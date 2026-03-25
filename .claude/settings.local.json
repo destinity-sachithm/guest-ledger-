@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet new:*)",
+      "Bash(find 'E:\\\\Shared\\\\Git Projects\\\\front-office' -iname *Advance* -type f)",
+      "Bash(grep -E \"\\\\.\\(sql|cs\\)$\")",
+      "Bash(find 'E:\\\\Shared\\\\Git Projects\\\\front-office' -name *[Ss]chema* -o -name *[Dd]atabase* -o -name *.dacpac)",
+      "Bash(find /d/guest-ledger-docs -type f \\\\\\(-name *.sql -o -name *.md \\\\\\))"
+    ]
+  }
+}

@@ -1,0 +1,817 @@
+<div class="header">
+  <h1>Guest Ledger AI — Reconciliation</h1>
+  <span class="subtitle">Recalculate &amp; Compare Guest Ledger vs Original — Day by Day</span>
+</div>
+
+<div class="controls">
+  <div class="cg">
+    <label>Property</label>
+    <select [(ngModel)]="selectedPropertyId" [disabled]="loadingProperties" (ngModelChange)="onPropertyChange()">
+      <option [ngValue]="null">{{ loadingProperties ? 'Loading...' : '— Select Property —' }}</option>
+      @for (p of properties; track p.propertyId) {
+        <option [ngValue]="p.propertyId">{{ p.propertyCode ? p.propertyName + ' (' + p.propertyCode + ')' : p.propertyName }}</option>
+      }
+    </select>
+  </div>
+  @if (hotelDate) {
+    <div class="cg"><label>Hotel Date</label><div class="badge">{{ hotelDate }}</div></div>
+  }
+  <div class="cg"><label>Select Date</label><input type="date" [(ngModel)]="selectedDate" [max]="maxDate || ''" [disabled]="!hotelDate" /></div>
+  <button class="btn" [disabled]="!canRun" (click)="runReconciliation()">{{ loading ? 'Processing...' : 'Run Reconciliation' }}</button>
+</div>
+
+@if (loadingHotelDate) { <div class="msg info">Loading hotel date...</div> }
+@if (dateError) { <div class="msg error">{{ dateError }}</div> }
+@if (errorMessage) { <div class="msg error">{{ errorMessage }}</div> }
+@if (successMessage) { <div class="msg success">{{ successMessage }}</div> }
+
+@if (result) {
+  <div class="cards">
+    <div class="card"><div class="label">Total Days</div><div class="val">{{ result.totalDays }}</div></div>
+    <div class="card"><div class="label">Days with Diffs</div><div class="val red">{{ result.daysWithDifferences }}</div></div>
+    <div class="card"><div class="label">Balance Mismatches</div><div class="val red">{{ result.balanceMismatches.length }}</div></div>
+    <div class="card"><div class="label">Property</div><div class="val sm">{{ getPropertyName() }}</div></div>
+    <div class="card"><div class="label">Date</div><div class="val sm">{{ result.dateFrom }}</div></div>
+    <div class="card"><div class="label">Run ID</div><div class="val sm">{{ result.runId?.substring(0, 8) }}...</div></div>
+  </div>
+
+  <!-- Day-by-Day Comparison: GL (eFinancials) vs AI Guest Ledger -->
+  <div class="tbl-wrap">
+    <h2>Day-by-Day: GL (eFinancials) vs AI Guest Ledger</h2>
+    <div class="tbl-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th class="sticky">Date</th>
+            <th>Opening</th>
+            <th>GL Room</th><th>AI Room</th><th>Diff</th>
+            <th>GL Rest&amp;Ext</th><th>AI Rest&amp;Ext</th><th>Diff</th>
+            <th>GL Disc</th><th>AI Disc</th><th>Diff</th>
+            <th>GL Rebate</th><th>AI Rebate</th><th>Diff</th>
+            <th>GL Advance</th><th>AI Advance</th><th>Diff</th>
+            <th>GL Refund</th><th>AI Refund</th><th>Diff</th>
+            <th>GL Settle</th><th>AI Settle</th><th>Diff</th>
+            <th>Direct</th><th>Tax Rem</th>
+            <th>Closing</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of result.dailyComparisons; track r.businessDate) {
+            <tr [class.has-diff]="r.hasDifferences">
+              <td class="sticky">{{ r.businessDate | date:'yyyy-MM-dd' }}</td>
+              <td>{{ fmt(r.openingBalance) }}</td>
+              <td>{{ fmt(r.gl_Room_Rev) }}</td><td>{{ fmt(r.roomRev) }}</td><td [class]="diffCls(r.diff_RoomRev)">{{ fmt(r.diff_RoomRev) }}</td>
+              <td>{{ fmt(r.gl_ExtraANDRest) }}</td><td>{{ fmt(r.restAndExtra) }}</td><td [class]="diffCls(r.diff_RestAndExtra)">{{ fmt(r.diff_RestAndExtra) }}</td>
+              <td>{{ fmt(r.gL_Discount) }}</td><td>{{ fmt(r.discount) }}</td><td [class]="diffCls(r.diff_Discount)">{{ fmt(r.diff_Discount) }}</td>
+              <td>{{ fmt(r.gL_Rebates) }}</td><td>{{ fmt(r.rebates) }}</td><td [class]="diffCls(r.diff_Rebates)">{{ fmt(r.diff_Rebates) }}</td>
+              <td>{{ fmt(r.gL_Advance) }}</td><td>{{ fmt(r.advance) }}</td><td [class]="diffCls(r.diff_Advance)">{{ fmt(r.diff_Advance) }}</td>
+              <td>{{ fmt(r.gl_Refund) }}</td><td>{{ fmt(r.refund) }}</td><td [class]="diffCls(r.diff_Refund)">{{ fmt(r.diff_Refund) }}</td>
+              <td>{{ fmt(r.gl_Settlements) }}</td><td>{{ fmt(r.settlements) }}</td><td [class]="diffCls(r.diff_Settlements)">{{ fmt(r.diff_Settlements) }}</td>
+              <td>{{ fmt(r.directEntries) }}</td><td>{{ fmt(r.taxRemoval) }}</td>
+              <td>{{ fmt(r.closingBalance) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Revenue Mismatch Summary: GL vs AI -->
+  @if (result.revenueMismatches.length > 0) {
+    <div class="tbl-wrap">
+      <h2>Revenue Mismatch Summary: GL (eFinancials) vs AI Guest Ledger</h2>
+      <table class="narrow">
+        <thead><tr><th>Revenue Type</th><th>GL Value</th><th>AI Value</th><th>Difference</th></tr></thead>
+        <tbody>
+          @for (m of result.revenueMismatches; track m.revType) {
+            <tr [class.has-diff]="m.diffTotal > 0.5 || m.diffTotal < -0.5">
+              <td>{{ m.revType }}</td>
+              <td>{{ fmt(m.glRevenue) }}</td>
+              <td>{{ fmt(m.foRevenu) }}</td>
+              <td [class]="diffCls(m.diffTotal)">{{ fmt(m.diffTotal) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <!-- Balance Mismatches -->
+  @if (result.balanceMismatches.length > 0) {
+    <div class="tbl-wrap">
+      <h2>Closing vs Opening Balance Mismatches</h2>
+      <table class="narrow">
+        <thead><tr><th>Reservation</th><th>Prev Date</th><th>Prev Closing</th><th>Curr Date</th><th>Curr Opening</th><th>Difference</th></tr></thead>
+        <tbody>
+          @for (b of result.balanceMismatches; track b.reservationHeaderID) {
+            <tr>
+              <td>{{ b.reservationNo }}</td>
+              <td>{{ b.prevDate }}</td><td>{{ fmt(b.prevClosing) }}</td>
+              <td>{{ b.currDate }}</td><td>{{ fmt(b.currOpening) }}</td>
+              <td class="diff-nonzero">{{ fmt(b.difference) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (result.revenueMismatches.length === 0 && result.balanceMismatches.length === 0 && result.daysWithDifferences === 0) {
+    <div class="msg success" style="margin: 20px 32px;">No mismatches found. AI values match the original guest ledger.</div>
+  }
+
+  <!-- GL Category Breakdown Button -->
+  <div class="tbl-wrap">
+    <button class="btn" style="background: #2a6a2a; margin-top: 16px;" [disabled]="loadingGlBreakdown" (click)="loadGlBreakdown()">
+      {{ loadingGlBreakdown ? 'Loading...' : 'GL Category Breakdown (eFinancials vs AI per Revenue Type)' }}
+    </button>
+  </div>
+
+  @if (glBreakdown) {
+    <div class="tbl-wrap">
+      <h2>GL Category Breakdown: eFinancials vs AI Guest Ledger</h2>
+      <p style="color: #666; font-size: 13px; margin-bottom: 8px;">Shows which revenue category in GL has a different amount than what the AI system calculated</p>
+      <table class="narrow" style="max-width: 900px;">
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>GL Narration</th>
+            <th>GL Amount (eFinancials)</th>
+            <th>AI Amount</th>
+            <th>Difference</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of glBreakdown.categories; track c.category) {
+            <tr [class.has-diff]="c.hasMismatch">
+              <td><strong>{{ c.category }}</strong></td>
+              <td style="font-size: 11px; color: #666;">{{ c.glNarration }}</td>
+              <td>{{ fmt(c.glAmount) }}</td>
+              <td>{{ fmt(c.aiAmount) }}</td>
+              <td [class]="diffCls(c.difference)">{{ fmt(c.difference) }}</td>
+            </tr>
+          }
+          <tr style="font-weight: 700; border-top: 2px solid #1a3a5c;">
+            <td colspan="2"><strong>TOTAL</strong></td>
+            <td>{{ fmt(glBreakdown.totalGlAmount) }}</td>
+            <td>{{ fmt(glBreakdown.totalAiAmount) }}</td>
+            <td [class]="diffCls(glBreakdown.totalDifference)">{{ fmt(glBreakdown.totalDifference) }}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      @if (glBreakdown.mismatchCount === 0) {
+        <div class="msg success" style="margin-top: 8px;">GL entries match AI values for all categories.</div>
+      }
+      @if (glBreakdown.mismatchCount > 0) {
+        <div class="msg error" style="margin-top: 8px;">
+          {{ glBreakdown.mismatchCount }} categories have mismatches. GL entries were not regenerated after corrections.
+          This typically means GL posting (CallGLSps) was not run or was commented out.
+        </div>
+      }
+    </div>
+  }
+
+  <!-- GL Deep Analysis Button -->
+  <div class="tbl-wrap">
+    <button class="btn" style="background: #6a2a2a; margin-top: 16px;" [disabled]="loadingGlDeep" (click)="loadGlDeepAnalysis()">
+      {{ loadingGlDeep ? 'Loading...' : 'GL Deep Analysis (Room Category + Tax + GL Entries + Missing Nights)' }}
+    </button>
+  </div>
+
+  @if (glDeepAnalysis) {
+    <div class="tbl-wrap">
+      <h2>GL Deep Analysis</h2>
+
+      <!-- Room Revenue Breakdown: BreakUp vs GL per Room Category × Charge Code -->
+      <h3 style="color: #1a3a5c; margin: 16px 0 8px;">Room Revenue Breakdown — BreakUp vs GL</h3>
+      <table style="max-width: 900px;">
+        <thead><tr>
+          <th>Room Category</th>
+          <th>Charge Code</th>
+          <th style="text-align: right;">BreakUp Revenue</th>
+          <th style="text-align: right;">GL Amount</th>
+          <th style="text-align: right;">Difference</th>
+        </tr></thead>
+        <tbody>
+          @for (r of glDeepAnalysis.breakUpCategories; track r.roomCategory + r.chargeCode) {
+            <tr [class.has-diff]="getGlDiffForCategory(r.roomCategory, r.chargeCode) !== 0">
+              <td>{{ r.roomCategory }}</td>
+              <td>{{ r.chargeCode }}</td>
+              <td style="text-align: right;">{{ fmt(r.revenue) }}</td>
+              <td style="text-align: right;">{{ fmt(getGlAmountForCategory(r.roomCategory, r.chargeCode)) }}</td>
+              <td style="text-align: right;" [class]="diffCls(getGlDiffForCategory(r.roomCategory, r.chargeCode))">
+                <strong>{{ fmt(getGlDiffForCategory(r.roomCategory, r.chargeCode)) }}</strong>
+              </td>
+            </tr>
+          }
+          @for (u of getUnmatchedGlRevenue(); track u.narration) {
+            <tr class="has-diff" style="background: #fdf2f2;">
+              <td style="color: #d9534f; font-style: italic;">{{ u.roomCategory }}</td>
+              <td style="font-size: 11px;">{{ u.chargeCode }}</td>
+              <td style="text-align: right;">0.00</td>
+              <td style="text-align: right;">{{ fmt(u.glAmount) }}</td>
+              <td style="text-align: right;" class="diff-nonzero"><strong>{{ fmt(u.glAmount) }}</strong></td>
+            </tr>
+          }
+          <tr style="font-weight: 700; border-top: 2px solid #1a3a5c; background: #f0f2f5;">
+            <td colspan="2">Revenue Subtotal</td>
+            <td style="text-align: right;"><strong>{{ fmt(glDeepAnalysis.breakUpTotal) }}</strong></td>
+            <td style="text-align: right;"><strong>{{ fmt(getGlRevenueTotal()) }}</strong></td>
+            <td style="text-align: right;" [class]="diffCls(getGlRevenueTotal() - glDeepAnalysis.breakUpTotal)">
+              <strong>{{ fmt(getGlRevenueTotal() - glDeepAnalysis.breakUpTotal) }}</strong>
+            </td>
+          </tr>
+          @for (t of glDeepAnalysis.breakUpTaxes; track t.taxType) {
+            <tr style="color: #666;" [class.has-diff]="getGlTaxDiff(t.taxType) !== 0">
+              <td></td>
+              <td>{{ t.taxType }}</td>
+              <td style="text-align: right;">{{ fmt(t.amount) }}</td>
+              <td style="text-align: right;">{{ fmt(getGlTaxAmount(t.taxType)) }}</td>
+              <td style="text-align: right;" [class]="diffCls(getGlTaxDiff(t.taxType))">
+                <strong>{{ fmt(getGlTaxDiff(t.taxType)) }}</strong>
+              </td>
+            </tr>
+          }
+          <tr style="font-weight: 700; border-top: 1px solid #999; background: #f0f2f5;">
+            <td colspan="2">Tax Subtotal</td>
+            <td style="text-align: right;"><strong>{{ fmt(glDeepAnalysis.breakUpTaxTotal) }}</strong></td>
+            <td style="text-align: right;"><strong>{{ fmt(glDeepAnalysis.glTaxTotal) }}</strong></td>
+            <td style="text-align: right;" [class]="diffCls(glDeepAnalysis.glTaxTotal - glDeepAnalysis.breakUpTaxTotal)">
+              <strong>{{ fmt(glDeepAnalysis.glTaxTotal - glDeepAnalysis.breakUpTaxTotal) }}</strong>
+            </td>
+          </tr>
+          <tr style="font-weight: 700; border-top: 3px solid #1a3a5c; background: #1a3a5c; color: #fff;">
+            <td colspan="2">ROOM REVENUE TOTAL (Revenue + Tax)</td>
+            <td style="text-align: right;"><strong>{{ fmt(glDeepAnalysis.breakUpTotal + glDeepAnalysis.breakUpTaxTotal) }}</strong></td>
+            <td style="text-align: right;"><strong>{{ fmt(getGlRevenueTotal() + glDeepAnalysis.glTaxTotal) }}</strong></td>
+            <td style="text-align: right;" [style.color]="'#fff'">
+              <strong>{{ fmt((getGlRevenueTotal() + glDeepAnalysis.glTaxTotal) - (glDeepAnalysis.breakUpTotal + glDeepAnalysis.breakUpTaxTotal)) }}</strong>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- GL Transactions for Room Revenue -->
+      <h3 style="color: #d9534f; margin: 16px 0 8px;">GL Transactions (Room Sale)</h3>
+      <p style="color: #666; font-size: 12px; margin-bottom: 8px;">Each GL transaction that posted Room Sale. If more than 1 transaction exists, there may be a duplicate/manual correction entry.</p>
+      <table style="max-width: 700px;">
+        <thead>
+          <tr>
+            <th>Transaction</th>
+            <th>Details</th>
+            <th>GL Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of glDeepAnalysis.categoryComparisons; track c.category) {
+            <tr>
+              <td><strong>{{ c.category }}</strong></td>
+              <td style="font-size: 11px; color: #666;">{{ c.glNarration }}</td>
+              <td>{{ fmt(c.glAmount) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (glDeepAnalysis.categoryComparisons.length > 1) {
+        <div class="msg error" style="margin-top: 8px;">
+          Multiple GL transactions found for Room Sale on this date.
+          The first transaction is from night audit (correct). Additional transactions are manual corrections or duplicates that need investigation.
+        </div>
+      }
+
+      <!-- Transaction Investigation — only show issues -->
+      @if (getIssueDiagnoses().length > 0) {
+        <h3 style="color: #d9534f; margin: 16px 0 8px;">Transaction Investigation</h3>
+        @for (d of getIssueDiagnoses(); track d.txnNo) {
+          <div style="border: 2px solid {{ d.severity === 'error' ? '#d9534f' : d.severity === 'warning' ? '#f0ad4e' : '#5cb85c' }};
+                      border-radius: 6px; padding: 12px 16px; margin-bottom: 12px;
+                      background: {{ d.severity === 'error' ? '#fdf2f2' : d.severity === 'warning' ? '#fef9e7' : '#f0faf0' }};">
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <strong style="font-size: 14px;">{{ d.txnNo }}</strong>
+              <span style="padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 700;
+                           background: {{ d.severity === 'error' ? '#d9534f' : d.severity === 'warning' ? '#f0ad4e' : '#5cb85c' }};
+                           color: #fff;">
+                {{ d.txnType }}
+              </span>
+            </div>
+
+            <table style="width: 100%; border: none; margin-bottom: 8px; font-size: 12px;">
+              <tr style="border: none;">
+                <td style="border: none; padding: 2px 8px; color: #666; width: 140px;">Business Date</td>
+                <td style="border: none; padding: 2px 0;">{{ d.businessDate | date:'yyyy-MM-dd' }}</td>
+                <td style="border: none; padding: 2px 8px; color: #666; width: 140px;">Posted Date</td>
+                <td style="border: none; padding: 2px 0;">{{ d.postedDate | date:'yyyy-MM-dd HH:mm' }}
+                  @if (d.daysAfterBusinessDate > 1) {
+                    <span style="color: #d9534f; font-weight: 700;"> ({{ d.daysAfterBusinessDate }} days later!)</span>
+                  }
+                </td>
+              </tr>
+              <tr style="border: none;">
+                <td style="border: none; padding: 2px 8px; color: #666;">Room Sale (DR)</td>
+                <td style="border: none; padding: 2px 0; font-weight: 700;">{{ fmt(d.roomSaleAmount) }}</td>
+                <td style="border: none; padding: 2px 8px; color: #666;">GL Entries</td>
+                <td style="border: none; padding: 2px 0;">{{ d.entryCount }} entries</td>
+              </tr>
+              <tr style="border: none;">
+                <td style="border: none; padding: 2px 8px; color: #666;">Revenue (CR)</td>
+                <td style="border: none; padding: 2px 0;">{{ fmt(d.revenueTotal) }}</td>
+                <td style="border: none; padding: 2px 8px; color: #666;">Tax (CR)</td>
+                <td style="border: none; padding: 2px 0;">{{ fmt(d.taxTotal) }}</td>
+              </tr>
+            </table>
+
+            @if (d.narrationSummary.length > 0) {
+              <details style="margin-bottom: 8px;">
+                <summary style="cursor: pointer; font-size: 12px; color: #555;">Show {{ d.narrationSummary.length }} entry details</summary>
+                <div style="padding: 6px 12px; font-size: 11px; color: #444; background: rgba(255,255,255,0.5); border-radius: 4px; margin-top: 4px;">
+                  @for (n of d.narrationSummary; track n) {
+                    <div>{{ n }}</div>
+                  }
+                </div>
+              </details>
+            }
+
+            <div style="margin-top: 6px; padding: 8px 12px; border-radius: 4px; background: rgba(255,255,255,0.6);">
+              <div style="margin-bottom: 6px;">
+                <strong style="color: #333;">What happened:</strong>
+                <span style="font-size: 12px;">{{ d.diagnosis }}</span>
+              </div>
+              <div style="margin-bottom: 6px;">
+                <strong style="color: #d9534f;">Impact:</strong>
+                <span style="font-size: 12px;">{{ d.impact }}</span>
+              </div>
+              <div>
+                <strong style="color: #5cb85c;">Correction:</strong>
+                <span style="font-size: 12px;">{{ d.correctionAction }}</span>
+              </div>
+            </div>
+          </div>
+        }
+      }
+
+
+
+      <!-- Correction Suggestions -->
+      @if (glDeepAnalysis.correctionSuggestions && glDeepAnalysis.correctionSuggestions.length > 0) {
+        <h3 style="color: #1a3a5c; margin: 16px 0 8px;">Correction Suggestions</h3>
+        @for (cs of glDeepAnalysis.correctionSuggestions; track cs.rootCause) {
+          <div style="border: 2px solid {{ cs.severity === 'error' ? '#d9534f' : '#f0ad4e' }};
+                      border-radius: 6px; padding: 14px 18px; margin-bottom: 14px;
+                      background: {{ cs.severity === 'error' ? '#fdf2f2' : '#fef9e7' }};">
+
+            <div style="margin-bottom: 8px;">
+              <span style="padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 700;
+                           background: {{ cs.severity === 'error' ? '#d9534f' : '#f0ad4e' }}; color: #fff;">
+                {{ cs.rootCause }}
+              </span>
+            </div>
+
+            <p style="font-size: 13px; margin: 8px 0;">{{ cs.description }}</p>
+
+            <div style="margin: 10px 0;">
+              <strong style="font-size: 13px;">Steps to fix:</strong>
+              <div style="padding: 6px 0 6px 8px; font-size: 12px;">
+                @for (step of cs.steps; track step) {
+                  <div style="margin: 3px 0;">{{ step }}</div>
+                }
+              </div>
+            </div>
+
+            @if (cs.journalEntries.length > 0) {
+              <div style="margin-top: 10px;">
+                <strong style="font-size: 13px;">Suggested Reversal Journal Entry:</strong>
+                <table style="max-width: 800px; margin-top: 6px; font-size: 12px;">
+                  <thead>
+                    <tr style="background: #333; color: #fff;">
+                      <th>Account</th>
+                      <th>AccCode</th>
+                      <th style="text-align: right;">Debit</th>
+                      <th style="text-align: right;">Credit</th>
+                      <th>Narration</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (je of cs.journalEntries; track je.accCode + je.accountName) {
+                      <tr>
+                        <td>{{ je.accountName }}</td>
+                        <td style="font-size: 10px; color: #666;">{{ je.accCode }}</td>
+                        <td style="text-align: right;">{{ je.debitAmount > 0 ? fmt(je.debitAmount) : '' }}</td>
+                        <td style="text-align: right;">{{ je.creditAmount > 0 ? fmt(je.creditAmount) : '' }}</td>
+                        <td style="font-size: 10px; color: #666;">{{ je.narration }}</td>
+                      </tr>
+                    }
+                    <tr style="font-weight: 700; border-top: 2px solid #333; background: #f0f2f5;">
+                      <td colspan="2">Total</td>
+                      <td style="text-align: right;">{{ fmt(getJournalTotal(cs.journalEntries, 'dr')) }}</td>
+                      <td style="text-align: right;">{{ fmt(getJournalTotal(cs.journalEntries, 'cr')) }}</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <!-- Missing Folio Nights -->
+      @if (glDeepAnalysis.missingNights.length > 0) {
+        <h3 style="color: #d9534f; margin: 16px 0 8px;">Missing Folio Nights ({{ glDeepAnalysis.missingNights.length }} reservations)</h3>
+        <table class="narrow" style="max-width: 700px;">
+          <thead><tr><th>Reservation</th><th>Room</th><th>Issue</th></tr></thead>
+          <tbody>
+            @for (m of glDeepAnalysis.missingNights; track m.reservationHeaderId) {
+              <tr class="has-diff">
+                <td>{{ m.reservationNo }}</td>
+                <td>{{ m.roomNo }}</td>
+                <td class="diff-nonzero" style="font-size: 12px;">{{ m.issue }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  }
+
+  <!-- Room Revenue Detail Button -->
+  <div class="tbl-wrap">
+    <button class="btn" [disabled]="loadingDetail" (click)="loadRoomRevenueDetail()" style="margin-top: 16px;">
+      {{ loadingDetail ? 'Loading...' : 'View Room Revenue Detail (BreakUp vs Folio per Reservation)' }}
+    </button>
+  </div>
+
+  <!-- Room Revenue Detail Table -->
+  @if (roomRevenueDetail) {
+    <div class="tbl-wrap">
+      <h2>Room Revenue: BreakUp (GL) vs FolioDetails (FO) — Issues Only</h2>
+      <div class="cards" style="padding: 0; margin-bottom: 12px;">
+        <div class="card"><div class="label">Total Reservations</div><div class="val">{{ roomRevenueDetail.totalReservations }}</div></div>
+        <div class="card"><div class="label">With Issues</div><div class="val red">{{ roomRevenueDetail.mismatchCount }}</div></div>
+      </div>
+      @if (roomRevenueDetail.mismatchCount === 0) {
+        <div class="msg" style="background: #f0faf0; border-color: #5cb85c; color: #3c763d;">
+          All {{ roomRevenueDetail.totalReservations }} reservations match between BreakUp and Folio. No issues found.
+        </div>
+      }
+      @if (roomRevenueDetail.mismatchCount > 0) {
+      <p style="color: #666; font-size: 12px; margin-bottom: 8px;">Click any row to see detail breakdown and correction suggestion.</p>
+      <div class="tbl-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th class="sticky">Room</th>
+              <th>Reservation</th>
+              <th>Guest</th>
+              <th>GL Charge</th>
+              <th>GL Tax</th>
+              <th>GL Total</th>
+              <th>FO Charge</th>
+              <th>FO Tax</th>
+              <th>FO Total</th>
+              <th>Diff Charge</th>
+              <th>Diff Tax</th>
+              <th>Diff Total</th>
+              <th>Issue</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of roomRevenueDetail.reservations; track r.reservationHeaderId) {
+              @if (r.hasMismatch) {
+              <tr class="has-diff" style="cursor: pointer;" (click)="toggleRoomRevDetail(r.reservationHeaderId)">
+                <td class="sticky">{{ r.roomNo }}</td>
+                <td>{{ r.reservationNo }}</td>
+                <td>{{ r.guestName }}</td>
+                <td>{{ fmt(r.gL_RoomCharge) }}</td>
+                <td>{{ fmt(r.gL_RoomTax) }}</td>
+                <td>{{ fmt(r.gL_Total) }}</td>
+                <td>{{ fmt(r.fO_RoomCharge) }}</td>
+                <td>{{ fmt(r.fO_RoomTax) }}</td>
+                <td>{{ fmt(r.fO_Total) }}</td>
+                <td [class]="diffCls(r.diff_RoomCharge)">{{ fmt(r.diff_RoomCharge) }}</td>
+                <td [class]="diffCls(r.diff_RoomTax)">{{ fmt(r.diff_RoomTax) }}</td>
+                <td [class]="diffCls(r.diff_Total)">{{ fmt(r.diff_Total) }}</td>
+                <td class="diff-nonzero" style="font-size: 11px;">{{ r.issueType }}</td>
+              </tr>
+              @if (selectedRoomRevResId === r.reservationHeaderId) {
+                <tr>
+                  <td colspan="13" style="padding: 0;">
+                    <div style="padding: 12px 16px; background: #f8f9fa; border-left: 4px solid #d9534f;">
+                      <div style="display: flex; gap: 24px; flex-wrap: wrap;">
+                        <div style="flex: 1; min-width: 280px;">
+                          <h4 style="color: #1a3a5c; margin: 0 0 8px;">Detail Breakdown</h4>
+                          <pre style="white-space: pre-wrap; font-size: 12px; margin: 0; font-family: 'Segoe UI', sans-serif; color: #333;">{{ r.detailBreakdown }}</pre>
+                        </div>
+                        <div style="flex: 1; min-width: 280px;">
+                          <h4 style="color: #d9534f; margin: 0 0 8px;">Correction Suggestion</h4>
+                          <pre style="white-space: pre-wrap; font-size: 12px; margin: 0; font-family: 'Segoe UI', sans-serif; color: #8a2a2a;">{{ r.correctionSuggestion }}</pre>
+                          @if (r.taxBreakdown && r.taxBreakdown.length > 0 && r.hasTaxMismatch) {
+                            <h4 style="color: #1a3a5c; margin: 12px 0 6px;">Tax Per Type</h4>
+                            <table style="font-size: 12px; max-width: 450px;">
+                              <thead><tr><th>Tax Type</th><th style="text-align:right;">BreakUp</th><th style="text-align:right;">Folio</th><th style="text-align:right;">Diff</th><th>Status</th></tr></thead>
+                              <tbody>
+                                @for (t of r.taxBreakdown; track t.taxType) {
+                                  <tr [class.has-diff]="t.hasMismatch">
+                                    <td>{{ t.taxType }}</td>
+                                    <td style="text-align:right;">{{ fmt(t.glAmount) }}</td>
+                                    <td style="text-align:right;">{{ fmt(t.foAmount) }}</td>
+                                    <td style="text-align:right;" [class]="diffCls(t.difference)"><strong>{{ fmt(t.difference) }}</strong></td>
+                                    <td style="font-size:11px;color:#d9534f;">{{ t.isMissingInFolio ? 'MISSING IN FOLIO' : t.isMissingInBreakUp ? 'MISSING IN BREAKUP' : t.hasMismatch ? 'MISMATCH' : 'OK' }}</td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              }
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+      }
+    </div>
+  }
+
+  <!-- Extra Posting Detail Button -->
+  <div class="tbl-wrap">
+    <button class="btn" style="background: #2a5a8c; margin-top: 16px;" [disabled]="loadingExtraDetail" (click)="loadExtraPostingDetail()">
+      {{ loadingExtraDetail ? 'Loading...' : 'Check Night Audit GL Capture (Extra Postings)' }}
+    </button>
+  </div>
+
+  <!-- Extra Posting Detail Table -->
+  @if (extraPostingDetail) {
+    <div class="tbl-wrap">
+      <h2>Night Audit GL Capture Check — Extra Postings per Reservation</h2>
+      <p style="color: #666; font-size: 13px; margin-bottom: 8px;">Verifies that Night Audit (Step 5) correctly captured all extra postings from FO to GL reference table</p>
+      <div class="cards" style="padding: 0; margin-bottom: 12px;">
+        <div class="card"><div class="label">Reservations</div><div class="val">{{ extraPostingDetail.totalReservations }}</div></div>
+        <div class="card"><div class="label">With Mismatches</div><div class="val red">{{ extraPostingDetail.mismatchCount }}</div></div>
+      </div>
+
+      @if (extraPostingDetail.mismatchCount === 0) {
+        <div class="msg success">All extra postings were correctly captured during night audit. FO and GL match.</div>
+      }
+
+      @if (extraPostingDetail.mismatchCount > 0) {
+        <div class="tbl-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th class="sticky">Room</th>
+                <th>Reservation</th>
+                <th>Guest</th>
+                <th>FO FnB</th><th>GL FnB</th><th>Diff</th>
+                <th>FO Extra</th><th>GL Extra</th><th>Diff</th>
+                <th>FO Disc</th><th>GL Disc</th><th>Diff</th>
+                <th>FO Rebate</th><th>GL Rebate</th><th>Diff</th>
+                <th>FO Adv</th><th>GL Adv</th><th>Diff</th>
+                <th>FO Total</th><th>GL Total</th><th>Diff</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of extraPostingDetail.reservations; track r.reservationHeaderId) {
+                @if (r.hasMismatch) {
+                  <tr class="has-diff">
+                    <td class="sticky">{{ r.roomNo }}</td>
+                    <td>{{ r.reservationNo }}</td>
+                    <td>{{ r.guestName }}</td>
+                    <td>{{ fmt(r.fO_FnB) }}</td><td>{{ fmt(r.gL_FnB) }}</td><td [class]="diffCls(r.diff_FnB)">{{ fmt(r.diff_FnB) }}</td>
+                    <td>{{ fmt(r.fO_ExtraRev) }}</td><td>{{ fmt(r.gL_ExtraRev) }}</td><td [class]="diffCls(r.diff_ExtraRev)">{{ fmt(r.diff_ExtraRev) }}</td>
+                    <td>{{ fmt(r.fO_Discount) }}</td><td>{{ fmt(r.gL_Discount) }}</td><td [class]="diffCls(r.diff_Discount)">{{ fmt(r.diff_Discount) }}</td>
+                    <td>{{ fmt(r.fO_Rebates) }}</td><td>{{ fmt(r.gL_Rebates) }}</td><td [class]="diffCls(r.diff_Rebates)">{{ fmt(r.diff_Rebates) }}</td>
+                    <td>{{ fmt(r.fO_Advance) }}</td><td>{{ fmt(r.gL_Advance) }}</td><td [class]="diffCls(r.diff_Advance)">{{ fmt(r.diff_Advance) }}</td>
+                    <td>{{ fmt(r.fO_Total) }}</td><td>{{ fmt(r.gL_Total) }}</td><td [class]="diffCls(r.diff_Total)">{{ fmt(r.diff_Total) }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- POS Bill To Room Button -->
+  <div class="tbl-wrap">
+    <button class="btn" style="background: #8a2a2a; margin-top: 16px;" [disabled]="loadingPosDetail" (click)="loadPosToRoomDetail()">
+      {{ loadingPosDetail ? 'Loading...' : 'Check POS Bill To Room Mismatches' }}
+    </button>
+  </div>
+
+  @if (posToRoomDetail) {
+    <div class="tbl-wrap">
+      <h2>POS Bill To Room: POS (Paytrans) vs FO (ExtraPostingDetails)</h2>
+      <div class="cards" style="padding: 0; margin-bottom: 12px;">
+        <div class="card"><div class="label">Total Orders</div><div class="val">{{ posToRoomDetail.totalOrders }}</div></div>
+        <div class="card"><div class="label">Mismatches</div><div class="val red">{{ posToRoomDetail.mismatchCount }}</div></div>
+        <div class="card"><div class="label">Missing in FO</div><div class="val red">{{ posToRoomDetail.missingInFo }}</div></div>
+        <div class="card"><div class="label">Missing in POS</div><div class="val red">{{ posToRoomDetail.missingInPos }}</div></div>
+      </div>
+
+      @if (posToRoomDetail.mismatchCount === 0 && posToRoomDetail.missingInFo === 0 && posToRoomDetail.missingInPos === 0) {
+        <div class="msg success">No POS to Room mismatches found. All bills match.</div>
+      }
+
+      @if (posToRoomDetail.mismatchCount > 0 || posToRoomDetail.missingInFo > 0 || posToRoomDetail.missingInPos > 0) {
+        <div class="tbl-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Order No</th>
+                <th>POS Amount</th>
+                <th>FO Amount</th>
+                <th>Difference</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of posToRoomDetail.orders; track r.orderNo) {
+                @if (r.hasMismatch || r.posAmount === 0 || r.foAmount === 0) {
+                  <tr class="has-diff">
+                    <td>{{ r.orderNo }}</td>
+                    <td>{{ fmt(r.posAmount) }}</td>
+                    <td>{{ fmt(r.foAmount) }}</td>
+                    <td [class]="diffCls(r.difference)">{{ fmt(r.difference) }}</td>
+                    <td class="diff-nonzero">{{ r.status }}</td>
+                    <td>
+                      <button class="btn-sm" [disabled]="loadingInvestigation && investigatingOrder === r.orderNo" (click)="investigateOrder(r.orderNo)">
+                        {{ loadingInvestigation && investigatingOrder === r.orderNo ? '...' : 'Investigate' }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <!-- Investigation Result -->
+      @if (posInvestigation) {
+        <div style="margin-top: 16px; padding: 16px; background: #fff; border: 2px solid #1a3a5c; border-radius: 8px;">
+          <h3 style="color: #1a3a5c; margin: 0 0 12px;">Investigation: {{ posInvestigation.orderNo }}</h3>
+          <table class="narrow">
+            <tbody>
+              <tr><td><strong>POS Amount</strong></td><td>{{ fmt(posInvestigation.posAmount) }}</td></tr>
+              <tr><td><strong>FO Amount</strong></td><td>{{ fmt(posInvestigation.foAmount) }}</td></tr>
+              <tr>
+                <td><strong>Voided in FO?</strong></td>
+                <td [style.color]="posInvestigation.isVoidedInFo ? '#c00' : '#060'">
+                  {{ posInvestigation.isVoidedInFo ? 'YES — ' + posInvestigation.foVoidDate : 'NO' }}
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Void Request Exists?</strong></td>
+                <td [style.color]="posInvestigation.hasVoidRequest ? '#c00' : '#666'">
+                  {{ posInvestigation.hasVoidRequest ? 'YES — Doc: ' + posInvestigation.voidRequestDocumentNo + ' at ' + posInvestigation.voidRequestDate : 'NO' }}
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Voided in POS?</strong></td>
+                <td [style.color]="posInvestigation.isVoidedInPos ? '#c00' : '#060'">
+                  {{ posInvestigation.isVoidedInPos ? 'YES' : 'NO' }}
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Active in POS?</strong></td>
+                <td>{{ posInvestigation.isActiveInPos ? 'YES — Bill still active' : 'NO — Bill not found' }}</td>
+              </tr>
+              <tr><td colspan="2" style="background: #f0f2f5; font-weight: 600;">Payment Breakdown</td></tr>
+              <tr>
+                <td><strong>POS Bill Total</strong></td>
+                <td>{{ fmt(posInvestigation.posBillTotal) }}</td>
+              </tr>
+              <tr>
+                <td><strong>Bill To Room</strong></td>
+                <td>{{ fmt(posInvestigation.posBillToRoomAmount) }}</td>
+              </tr>
+              <tr>
+                <td><strong>Other Payments (Cash/Card/Advance)</strong></td>
+                <td [style.color]="posInvestigation.posOtherPayments > 0 ? '#c00' : '#333'">
+                  {{ fmt(posInvestigation.posOtherPayments) }}
+                  {{ posInvestigation.hasSplitPayment ? ' — SPLIT PAYMENT' : '' }}
+                </td>
+              </tr>
+              @if (posInvestigation.hasFoOvercharge) {
+                <tr style="background: #fde8e8;">
+                  <td><strong>OVERCHARGE DETECTED</strong></td>
+                  <td style="color: #c00; font-weight: 700;">
+                    FO charged {{ fmt(posInvestigation.foAmount) }} but should be {{ fmt(posInvestigation.posBillToRoomAmount) }}
+                    — Guest double-charged by {{ fmt(posInvestigation.foAmount - posInvestigation.posBillToRoomAmount) }}
+                  </td>
+                </tr>
+              }
+              <tr>
+                <td><strong>Diagnosis</strong></td>
+                <td style="color: #8a2a2a; font-weight: 600;">{{ posInvestigation.diagnosis }}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- GL Correction Suggestion -->
+          @if (posInvestigation.correctionType !== 'NONE') {
+            <div style="margin-top: 12px; padding: 12px; background: #fff8e8; border: 2px solid #d9534f; border-radius: 6px;">
+              <h4 style="color: #d9534f; margin: 0 0 8px;">GL Correction Suggested: {{ posInvestigation.correctionType }}</h4>
+              <pre style="white-space: pre-wrap; font-size: 13px; color: #333; margin: 0; font-family: 'Segoe UI', sans-serif;">{{ posInvestigation.correctionAction }}</pre>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Extra Posting vs Folio Button -->
+  <div class="tbl-wrap">
+    <button class="btn" style="background: #5a2a8a; margin-top: 16px;" [disabled]="loadingExtraVsFolio" (click)="loadExtraVsFolio()">
+      {{ loadingExtraVsFolio ? 'Loading...' : 'Check Extra Posting vs Folio (Duplicates, Missing, Tax)' }}
+    </button>
+  </div>
+
+  @if (extraVsFolioDetail) {
+    <div class="tbl-wrap">
+      <h2>Extra Posting vs Folio — Issue Detection</h2>
+      <p style="color: #666; font-size: 13px; margin-bottom: 8px;">Checks if each extra posting has a matching folio entry, detects duplicates, amount and tax mismatches</p>
+      <div class="cards" style="padding: 0; margin-bottom: 12px;">
+        <div class="card"><div class="label">Total Issues</div><div class="val" [class.red]="extraVsFolioDetail.totalIssues > 0">{{ extraVsFolioDetail.totalIssues }}</div></div>
+        <div class="card"><div class="label">Duplicates</div><div class="val red">{{ extraVsFolioDetail.duplicateCount }}</div></div>
+        <div class="card"><div class="label">Missing in Folio</div><div class="val red">{{ extraVsFolioDetail.missingInFolioCount }}</div></div>
+        <div class="card"><div class="label">Orphan in Folio</div><div class="val red">{{ extraVsFolioDetail.orphanInFolioCount }}</div></div>
+        <div class="card"><div class="label">Amount Mismatch</div><div class="val red">{{ extraVsFolioDetail.amountMismatchCount }}</div></div>
+        <div class="card"><div class="label">Tax Mismatch</div><div class="val red">{{ extraVsFolioDetail.taxMismatchCount }}</div></div>
+      </div>
+
+      @if (extraVsFolioDetail.totalIssues === 0) {
+        <div class="msg success">All extra postings match their folio entries. No duplicates, no missing, no mismatches.</div>
+      }
+
+      @if (extraVsFolioDetail.totalIssues > 0) {
+        <div class="tbl-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Room</th>
+                <th>Reservation</th>
+                <th>Doc No</th>
+                <th>EP Net</th>
+                <th>EP Tax</th>
+                <th>EP Total</th>
+                <th>Folio Amt</th>
+                <th>Folio Tax</th>
+                <th>Diff Net</th>
+                <th>Diff Tax</th>
+                <th>DR/CR</th>
+                <th>Folio#</th>
+                <th>Issue</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of extraVsFolioDetail.issues; track r.documentNo) {
+                <tr class="has-diff" style="cursor: pointer;" (click)="toggleFolioIssueDetail(r.documentNo)">
+                  <td>{{ r.roomNo }}</td>
+                  <td>{{ r.reservationNo }}</td>
+                  <td>{{ r.documentNo }}</td>
+                  <td>{{ fmt(r.eP_OrginalAmount) }}</td>
+                  <td>{{ fmt(r.eP_TaxAmount) }}</td>
+                  <td>{{ fmt(r.eP_ChargeAmount) }}</td>
+                  <td>{{ fmt(r.folio_ChargeAmount) }}</td>
+                  <td>{{ fmt(r.folio_TaxAmount) }}</td>
+                  <td [class]="diffCls(r.diff_NetAmount)">{{ fmt(r.diff_NetAmount) }}</td>
+                  <td [class]="diffCls(r.diff_TaxAmount)">{{ fmt(r.diff_TaxAmount) }}</td>
+                  <td [style.color]="r.hasDRCRMismatch ? '#c00' : '#333'">{{ r.drcr }}/{{ r.folio_DRCR }}</td>
+                  <td [style.color]="r.isDuplicateInFolio ? '#c00' : '#333'" [style.fontWeight]="r.isDuplicateInFolio ? '700' : '400'">{{ r.folio_EntryCount }}</td>
+                  <td class="diff-nonzero" style="font-size: 11px;">{{ r.issueType }}</td>
+                </tr>
+                @if (selectedFolioIssueDoc === r.documentNo) {
+                  <tr>
+                    <td colspan="13" style="padding: 0;">
+                      <div style="padding: 12px 16px; background: #f8f9fa; border-left: 4px solid #5a2a8a;">
+                        <div style="display: flex; gap: 24px; flex-wrap: wrap;">
+                          <div style="flex: 1; min-width: 280px;">
+                            <h4 style="color: #5a2a8a; margin: 0 0 8px;">Detail Breakdown</h4>
+                            <pre style="white-space: pre-wrap; font-size: 12px; margin: 0; font-family: 'Segoe UI', sans-serif; color: #333;">{{ r.detailBreakdown }}</pre>
+                          </div>
+                          <div style="flex: 1; min-width: 280px;">
+                            <h4 style="color: #d9534f; margin: 0 0 8px;">Correction Suggestion</h4>
+                            <pre style="white-space: pre-wrap; font-size: 12px; margin: 0; font-family: 'Segoe UI', sans-serif; color: #8a2a2a;">{{ r.correctionSuggestion }}</pre>
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+}
